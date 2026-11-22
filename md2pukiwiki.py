@@ -73,12 +73,10 @@ def image_ref(source: str, *, block: bool = False) -> str:
     return f"#ref({source},,50%)" if block else f"&ref({source},,50%);"
 
 
-def render_inline(tokens) -> str:
-    output = []
+def render_inline(tokens, *, bold: bool = False) -> str:
+    output = ["''"] if bold else []
     index = 0
-    marks = {"strong_open": "''", "strong_close": "''",
-             "em_open": "'''", "em_close": "'''",
-             "s_open": "%%", "s_close": "%%"}
+    emphasis_depth = {"strong": int(bold), "em": 0}
 
     def explicit_break(token, *, at_end: bool) -> bool:
         return (
@@ -101,8 +99,23 @@ def render_inline(tokens) -> str:
             )
             if kind != "softbreak" or not adjacent:
                 output.append(BR)
-        elif kind in marks:
-            output.append(marks[kind])
+        elif kind in ("strong_open", "strong_close", "em_open", "em_close"):
+            mark = token.tag
+            opening = token.nesting == 1
+            if not opening:
+                emphasis_depth[mark] -= 1
+            if emphasis_depth[mark] == 0:
+                if mark == "em":
+                    output.append("'''")
+                elif emphasis_depth["em"]:
+                    # PukiWiki は斜体を先に処理する。内側の太字を別に解析させる。
+                    output.append("&color(inherit){''" if opening else "''};")
+                else:
+                    output.append("''")
+            if opening:
+                emphasis_depth[mark] += 1
+        elif kind in ("s_open", "s_close"):
+            output.append("%%")
         elif kind == "code_inline":
             # 自動リンクやWiki記法も無効化し、コードを文字として表示する。
             code = "".join(f"&#{ord(char)};" for char in token.content)
@@ -120,6 +133,8 @@ def render_inline(tokens) -> str:
         else:
             raise ValueError(f"未対応のインライン要素: {kind}")
         index += 1
+    if bold:
+        output.append("''")
     return "".join(output)
 
 
@@ -128,8 +143,8 @@ def convert_inline(text: str) -> str:
     return render_inline(MD.parseInline(text)[0].children or [])
 
 
-def inline_node(node: SyntaxTreeNode) -> str:
-    return "".join(render_inline(child.token.children or [])
+def inline_node(node: SyntaxTreeNode, *, bold: bool = False) -> str:
+    return "".join(render_inline(child.token.children or [], bold=bold)
                    for child in node.children if child.type == "inline")
 
 
@@ -214,7 +229,7 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
     if kind == "heading":
         if depth or quote_depth:
             # 見出しでコンテナーから脱出しないよう、内部では強調表示にする。
-            return ["~''" + inline_node(node) + "''"]
+            return ["~" + inline_node(node, bold=True)]
         level = min(int(node.tag[1:]), 3)
         return ["*" * level + " " + inline_node(node)]
     if kind == "hr":
