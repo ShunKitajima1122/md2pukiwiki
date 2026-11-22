@@ -4,7 +4,39 @@ from pathlib import Path
 from urllib.parse import quote
 
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import isMdAsciiPunct, isPunctChar
+from markdown_it.rules_inline.emphasis import tokenize as tokenize_emphasis
+from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.tree import SyntaxTreeNode
+
+
+JAPANESE_TEXT = re.compile(
+    r"[ぁ-ゖァ-ヺー々〆〇㐀-䶿一-鿿\U00020000-\U000323AF]"
+)
+
+
+def tokenize_japanese_bold(state: StateInline, silent: bool) -> bool:
+    start = state.pos
+    if not tokenize_emphasis(state, silent):
+        return False
+    if state.src[start] != "*" or state.pos - start != 2:
+        return True
+    if start == 0 or state.pos == state.posMax:
+        return True
+
+    before = state.src[start - 1]
+    after = state.src[state.pos]
+    # 「説明**（重要）**です」のように、記号と日本語の間でも太字を認める。
+    can_open = JAPANESE_TEXT.fullmatch(before) is not None and (
+        isMdAsciiPunct(ord(after)) or isPunctChar(after)
+    )
+    can_close = JAPANESE_TEXT.fullmatch(after) is not None and (
+        isMdAsciiPunct(ord(before)) or isPunctChar(before)
+    )
+    for delimiter in state.delimiters[-2:]:
+        delimiter.open = delimiter.open or can_open
+        delimiter.close = delimiter.close or can_close
+    return True
 
 
 BR = "&br;"
@@ -13,6 +45,7 @@ MD = (
     .enable(["table", "strikethrough", "linkify"])
     .disable("html_block")
 )
+MD.inline.ruler.at("emphasis", tokenize_japanese_bold)
 HTML_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 LEGACY_IMAGE = re.compile(r"!([^\n]+\.(?:png|jpe?g|gif|webp|svg))", re.IGNORECASE)
 
