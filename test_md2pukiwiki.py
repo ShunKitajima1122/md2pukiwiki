@@ -71,9 +71,28 @@ class QuotedListTests(unittest.TestCase):
             ]),
         )
 
-    def test_four_consecutive_list_levels_still_raise(self):
+    def test_four_consecutive_list_levels_report_source_line(self):
         source = "- 1\n  - 2\n    - 3\n      - 4"
-        with self.assertRaisesRegex(ValueError, "リストは3階層まで"):
+        with self.assertRaisesRegex(ValueError, "リストは3階層まで[^\\n]*\\n4行目:       - 4$"):
+            convert_markdown(source)
+
+
+class UnderlineTests(unittest.TestCase):
+    def test_removes_tags_and_preserves_inner_formatting(self):
+        self.assertEqual(
+            convert_markdown('<U class="example">**強調**</U>と<u>本文</u>'),
+            "~''強調''と本文",
+        )
+
+    def test_preserves_tag_in_code_and_escaped_text(self):
+        self.assertEqual(convert_markdown("~~~html\n<u>例</u>\n~~~"), " <u>例</u>")
+        self.assertEqual(convert_inline(r"\<u>例\</u>"), "&#60;u&#62;例&#60;/u&#62;")
+
+
+class ConversionErrorTests(unittest.TestCase):
+    def test_image_error_reports_table_row(self):
+        source = "| 見出し |\n| --- |\n| ![例](a,b.png) |"
+        with self.assertRaisesRegex(ValueError, r"3行目: \| !\[例\]\(a,b\.png\) \|$"):
             convert_markdown(source)
 
 

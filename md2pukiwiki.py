@@ -47,8 +47,15 @@ MD = (
 )
 MD.inline.ruler.at("emphasis", tokenize_japanese_bold)
 HTML_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
+HTML_UNDERLINE = re.compile(r"</?u(?=[\s/>])", re.IGNORECASE)
 LIST_TYPES = ("bullet_list", "ordered_list")
 LEGACY_IMAGE = re.compile(r"!([^\n]+\.(?:png|jpe?g|gif|webp|svg))", re.IGNORECASE)
+
+
+class ConversionError(ValueError):
+    def __init__(self, message: str, line_map: list[int] | None):
+        super().__init__(message)
+        self.line_map = line_map
 
 
 def escape_text(text: str) -> str:
@@ -74,7 +81,12 @@ def image_ref(source: str, *, block: bool = False) -> str:
     return f"#ref({source},,50%)" if block else f"&ref({source},,50%);"
 
 
+def is_underline_tag(token) -> bool:
+    return token.type == "html_inline" and HTML_UNDERLINE.match(token.content) is not None
+
+
 def render_inline(tokens, *, bold: bool = False) -> str:
+    tokens = [token for token in tokens if not is_underline_tag(token)]
     output = ["''"] if bold else []
     index = 0
     emphasis_depth = {"strong": int(bold), "em": 0}
@@ -145,16 +157,27 @@ def convert_inline(text: str) -> str:
 
 
 def inline_node(node: SyntaxTreeNode, *, bold: bool = False) -> str:
-    return "".join(render_inline(child.token.children or [], bold=bold)
-                   for child in node.children if child.type == "inline")
+    output = []
+    for child in node.children:
+        if child.type != "inline":
+            continue
+        try:
+            output.append(render_inline(child.token.children or [], bold=bold))
+        except ValueError as error:
+            raise ConversionError(str(error), child.map) from error
+    return "".join(output)
 
 
 def paragraph(node: SyntaxTreeNode, *, block_image: bool = False) -> str:
     # 元プログラムの独自画像記法 !filename.png も維持する。
     if len(node.children) == 1 and node.children[0].type == "inline":
-        match = LEGACY_IMAGE.fullmatch(node.children[0].content.strip())
-        if match:
-            return image_ref(match[1], block=block_image)
+        inline = node.children[0]
+        match = LEGACY_IMAGE.fullmatch(inline.content.strip())
+        if match and not any(is_underline_tag(token) for token in inline.token.children or []):
+            try:
+                return image_ref(match[1], block=block_image)
+            except ValueError as error:
+                raise ConversionError(str(error), inline.map) from error
     return inline_node(node)
 
 
@@ -189,7 +212,10 @@ def code_lines(content: str) -> list[str]:
 def render_list(node: SyntaxTreeNode, depth: int, quote_depth: int) -> list[str]:
     level = depth + 1
     if level > 3:
-        raise ValueError("PukiWiki標準のリストは3階層までです。入力の階層を減らしてください。")
+        raise ConversionError(
+            "PukiWiki標準のリストは3階層までです。入力の階層を減らしてください。",
+            [node.map[0], node.map[0] + 1],
+        )
     marker = ("+" if node.type == "ordered_list" else "-") * level
     output = []
     for item in node.children:
@@ -238,7 +264,10 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
     if kind == "blockquote":
         level = quote_depth + 1
         if level > 3:
-            raise ValueError("PukiWiki標準の引用は3階層までです。")
+            raise ConversionError(
+                "PukiWiki標準の引用は3階層までです。",
+                [node.map[0], node.map[0] + 1],
+            )
         opening = ">" * level
         closing = "<" * level
         output = [opening]
@@ -252,14 +281,22 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
             previous = child.type
         output.append(closing)
         return output
-    raise ValueError(f"未対応のブロック要素: {kind}")
+    raise ConversionError(f"未対応のブロック要素: {kind}", node.map)
 
 
 def convert_markdown(text: str) -> str:
     # BOMとWindows/Macの改行を正規化する。コード中の空白は削らない。
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     tree = SyntaxTreeNode(MD.parse(text))
-    blocks = ["\n".join(render_block(node)) for node in tree.children]
+    try:
+        blocks = ["\n".join(render_block(node)) for node in tree.children]
+    except ConversionError as error:
+        if error.line_map is None:
+            raise
+        start, end = error.line_map
+        lines = text.split("\n")
+        excerpt = "\n".join(f"{index + 1}行目: {lines[index]}" for index in range(start, end))
+        raise ValueError(f"{error}\n{excerpt}") from error
     # 空行はトップレベルのブロック間だけに出力する。
     return "\n\n".join(blocks)
 
