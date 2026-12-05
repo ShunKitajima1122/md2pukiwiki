@@ -77,5 +77,35 @@ class QuotedListTests(unittest.TestCase):
             convert_markdown(source)
 
 
+class TaskListTests(unittest.TestCase):
+    def test_task_states_in_nested_and_ordered_lists_inside_quote(self):
+        source = "> 1. [x] **親**\n>    - [ ] 子\n>    - [X] 完了\n> 2. 通常の項目"
+        self.assertEqual(
+            convert_markdown(source),
+            ">\n+ ☑ ''親''\n-- ☐ 子\n-- ☑ 完了\n+ 通常の項目\n<",
+        )
+
+    def test_task_marker_accepts_multiple_and_unicode_spaces(self):
+        for separator in ("  ", "\t", "\u00a0", "\u3000", " \u3000"):
+            with self.subTest(separator=separator):
+                self.assertEqual(
+                    convert_markdown(f"- [ ]{separator}テストテキスト"),
+                    "- ☐ テストテキスト",
+                )
+
+    def test_only_literal_markers_at_the_start_of_items_are_tasks(self):
+        cases = [
+            ("[ ] 段落", "~&#91; &#93; 段落"),
+            (r"- \[x] 文字", "- &#91;x&#93; 文字"),
+            ("- [x]文字", "- &#91;x&#93;文字"),
+            ("- 親\n\n  [x] 続きの段落", "- 親&br;&br;&#91;x&#93; 続きの段落"),
+            ("- [ ]", "- ☐"),
+            ("- [x] 作業\n\n[x]: https://example.com/", "- ☑ 作業"),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(convert_markdown(source), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

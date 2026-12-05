@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import isMdAsciiPunct, isPunctChar
+from markdown_it.rules_core import StateCore
 from markdown_it.rules_inline.emphasis import tokenize as tokenize_emphasis
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.tree import SyntaxTreeNode
@@ -39,6 +40,23 @@ def tokenize_japanese_bold(state: StateInline, silent: bool) -> bool:
     return True
 
 
+TASK_MARKER = re.compile(r"^\[([ xX])\](?:\s+|$)")
+
+
+def recognize_task_items(state: StateCore) -> None:
+    # 参照リンクとして解釈される前に、リスト項目の先頭段落でだけ判定する。
+    tokens = state.tokens
+    for item, paragraph, inline in zip(tokens, tokens[1:], tokens[2:]):
+        if (item.type, paragraph.type, inline.type) != (
+            "list_item_open", "paragraph_open", "inline"
+        ):
+            continue
+        match = TASK_MARKER.match(inline.content)
+        if match:
+            inline.meta["task_marker"] = "☐" if match[1] == " " else "☑"
+            inline.content = inline.content[match.end():]
+
+
 BR = "&br;"
 MD = (
     MarkdownIt("commonmark", {"html": True, "linkify": True})
@@ -46,6 +64,7 @@ MD = (
     .disable("html_block")
 )
 MD.inline.ruler.at("emphasis", tokenize_japanese_bold)
+MD.core.ruler.before("inline", "task_items", recognize_task_items)
 HTML_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 LIST_TYPES = ("bullet_list", "ordered_list")
 LEGACY_IMAGE = re.compile(r"!([^\n]+\.(?:png|jpe?g|gif|webp|svg))", re.IGNORECASE)
@@ -150,11 +169,15 @@ def inline_node(node: SyntaxTreeNode, *, bold: bool = False) -> str:
 
 
 def paragraph(node: SyntaxTreeNode, *, block_image: bool = False) -> str:
-    # 元プログラムの独自画像記法 !filename.png も維持する。
     if len(node.children) == 1 and node.children[0].type == "inline":
-        match = LEGACY_IMAGE.fullmatch(node.children[0].content.strip())
-        if match:
-            return image_ref(match[1], block=block_image)
+        inline = node.children[0]
+        # 元プログラムの独自画像記法 !filename.png も維持する。
+        match = LEGACY_IMAGE.fullmatch(inline.content.strip())
+        value = image_ref(match[1], block=block_image) if match else inline_node(node)
+        task_marker = inline.token.meta.get("task_marker")
+        if task_marker:
+            return f"{task_marker} {value}" if value else task_marker
+        return value
     return inline_node(node)
 
 
