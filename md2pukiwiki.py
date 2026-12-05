@@ -47,6 +47,7 @@ MD = (
 )
 MD.inline.ruler.at("emphasis", tokenize_japanese_bold)
 HTML_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
+LIST_TYPES = ("bullet_list", "ordered_list")
 LEGACY_IMAGE = re.compile(r"!([^\n]+\.(?:png|jpe?g|gif|webp|svg))", re.IGNORECASE)
 
 
@@ -203,11 +204,11 @@ def render_list(node: SyntaxTreeNode, depth: int, quote_depth: int) -> list[str]
                 elif previous == "paragraph":
                     output[-1] += BR + BR + value
                 else:
-                    if previous in ("bullet_list", "ordered_list"):
+                    if previous in LIST_TYPES:
                         output.append(marker)  # 新しい項目を作らず親項目に戻る。
                     output.append("~" + value)
             else:
-                if previous in ("bullet_list", "ordered_list"):
+                if previous in LIST_TYPES:
                     output.append(marker)
                 output.extend(render_block(child, level, quote_depth))
             previous = child.type
@@ -220,7 +221,7 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
         value = paragraph(node, block_image=depth == 0)
         # 通常の文章が |、#、// などで始まっても別のブロックにしない。
         return [value if value.startswith("#ref(") else "~" + value]
-    if kind in ("bullet_list", "ordered_list"):
+    if kind in LIST_TYPES:
         return render_list(node, depth, quote_depth)
     if kind in ("fence", "code_block"):
         return code_lines(node.content)
@@ -238,10 +239,18 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
         level = quote_depth + 1
         if level > 3:
             raise ValueError("PukiWiki標準の引用は3階層までです。")
-        output = [">" * level]
+        opening = ">" * level
+        closing = "<" * level
+        output = [opening]
+        previous = None
         for child in node.children:
-            output.extend(render_block(child, depth, level))
-        output.append("<" * level)
+            if previous in LIST_TYPES:
+                # リスト直後のブロックは最後の項目に入るため、引用を開き直す。
+                output.extend([closing, opening])
+            # 引用の中では外側のリストとは独立にリスト階層を数える。
+            output.extend(render_block(child, quote_depth=level))
+            previous = child.type
+        output.append(closing)
         return output
     raise ValueError(f"未対応のブロック要素: {kind}")
 

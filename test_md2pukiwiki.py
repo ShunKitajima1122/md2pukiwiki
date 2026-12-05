@@ -44,5 +44,38 @@ class EmphasisTests(unittest.TestCase):
         self.assertEqual(convert_markdown("これは**「重要」**です。"), "~これは''「重要」''です。")
 
 
+class QuotedListTests(unittest.TestCase):
+    def test_lists_inside_quote_use_independent_levels(self):
+        source = """- 卒論
+    - 序論
+
+        > 締め切り
+        >
+        > 1. 表紙
+        > 2. 概要
+        >
+        > ---
+        >
+        > - 概要に含める点
+        >     - 研究背景
+        >
+        > 提出期限
+- ~~温度~~
+"""
+        self.assertEqual(
+            convert_markdown(source),
+            "\n".join([
+                "- 卒論", "-- 序論", ">", "~締め切り", "+ 表紙", "+ 概要",
+                "<", ">", "#hr", "- 概要に含める点", "-- 研究背景",
+                "<", ">", "~提出期限", "<", "- %%温度%%",
+            ]),
+        )
+
+    def test_four_consecutive_list_levels_still_raise(self):
+        source = "- 1\n  - 2\n    - 3\n      - 4"
+        with self.assertRaisesRegex(ValueError, "リストは3階層まで"):
+            convert_markdown(source)
+
+
 if __name__ == "__main__":
     unittest.main()
