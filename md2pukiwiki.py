@@ -249,7 +249,14 @@ def render_list(node: SyntaxTreeNode, depth: int, quote_depth: int) -> list[str]
         previous = None
         for child in item.children:
             if child.type == "paragraph":
-                value = paragraph(child)
+                value = paragraph(child, block_image=previous is not None)
+                if value.startswith("#ref("):
+                    if previous in LIST_TYPES:
+                        output.append(marker)
+                    # ブロックプラグインを親項目内の独立した行として出力する。
+                    output.append(value)
+                    previous = "image"
+                    continue
                 if previous is None:
                     output[-1] = marker + " " + (value or BR)
                 elif previous == "paragraph":
