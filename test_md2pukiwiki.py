@@ -119,6 +119,50 @@ class ConversionErrorTests(unittest.TestCase):
             convert_markdown(source)
 
 
+class ExportTests(unittest.TestCase):
+    def test_escaped_export_with_quote_table_and_code(self):
+        source = r"""* \[ ]  親
+  * 子
+
+>
+        > <u>\*\*期限\*\*</u>
+        > 1. \[資料](https://example.org/doc)
+
+* \[x]  完了
+  * 表
+
+|項目|
+|-|
+|`a\_b`|
+
+    * 手順
+
+```c
+            a\_b = \&x;
+                f();
+            ```
+
+    * 次
+
+      !\[図](plot\_1.png)
+
+### 末尾"""
+        self.assertEqual(convert_markdown(source), "\n".join([
+            "- ☐ 親", "-- 子", ">", "~''期限''", "+ [[https://example.org/doc]]", "<",
+            "- ☑ 完了", "-- 表", "|CENTER:|c", "| 項目 |h",
+            "| &color(#000000,#F0F8FF){&#97;&#95;&#98;}; |",
+            "--- 手順", " a_b = &x;", "     f();",
+            "--- 次&br;&br;&ref(./plot_1.png,,50%);", "", "*** 末尾",
+        ]))
+
+    def test_standard_fence_keeps_literal_escapes(self):
+        source = "* \\[ ]  項目\n\n!\\[図](a.png)\n\n```\na\\_b\n```"
+        self.assertTrue(convert_markdown(source).endswith("\n\n a\\_b"))
+
+    def test_isolated_escape_is_literal(self):
+        self.assertEqual(convert_markdown(r"* \[ ]  例"), "- &#91; &#93;  例")
+
+
 class TaskListTests(unittest.TestCase):
     def test_task_states_in_nested_and_ordered_lists_inside_quote(self):
         source = "> 1. [x] **親**\n>    - [ ] 子\n>    - [X] 完了\n> 2. 通常の項目"

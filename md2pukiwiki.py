@@ -316,10 +316,77 @@ def render_block(node: SyntaxTreeNode, depth: int = 0, quote_depth: int = 0) -> 
     raise ConversionError(f"未対応のブロック要素: {kind}", node.map)
 
 
+def restore_export_inline(line: str) -> str:
+    line = re.sub(r"\\\[(?=[ xX]\]  |[^\]\n]*\]\()", "[", line)
+    line = line.replace(r"\*\*", "**")
+    # 通常の本文の \_ 等は Markdown パーサーが処理する。
+    return re.sub(r"`[^`]+`", lambda m: unescape_export_code(m[0]), line)
+
+
+def unescape_export_code(code: str) -> str:
+    return re.sub(r"\\([_*&~])", r"\1", code)
+
+
+def normalize_export(text: str) -> str:
+    """貼り付け時に再エスケープされたNotion出力を、行番号を保って復元する。"""
+    # 意図的な単独のエスケープと区別するため複数の特徴を確認する。
+    task = re.search(r"(?m)^ *(?:[*+-]|\d+\.) +\\\[[ xX]\]  ", text)
+    image = re.search(r"(?m)^ *!\\\[[^\n]*?\]\(", text)
+    escaped = r"\*\*" in text or r"\_" in text
+    if not ((task and image) or ((task or image) and escaped)):
+        return text
+
+    lines = text.split("\n")
+    indent = ""
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("#"):
+            indent = ""
+        item = re.match(r" *(?:[*+-]|\d+\.) +", line)
+        if item:
+            indent = " " * item.end()
+
+        # リスト内の表は先頭の空白が全行失われる。
+        if indent and line.startswith("|"):
+            while i < len(lines) and lines[i].startswith("|"):
+                lines[i] = indent + restore_export_inline(lines[i])
+                i += 1
+            continue
+
+        # 引用とフェンスでは開始行だけが左端、残りは元の字下げになる。
+        if line.rstrip() == ">" and i + 1 < len(lines):
+            prefix = re.match(r"( +)>", lines[i + 1])
+            if prefix:
+                lines[i] = indent + line
+                i += 1
+                while i < len(lines) and lines[i].startswith(prefix[0]):
+                    lines[i] = indent + restore_export_inline(lines[i].lstrip())
+                    i += 1
+                continue
+        if line.startswith("```"):
+            end = i + 1
+            while end < len(lines) and lines[end].strip() != "```":
+                end += 1
+            if end == len(lines):
+                break
+            width = len(lines[end]) - len(lines[end].lstrip())
+            if width >= 4:
+                lines[i] = indent + line
+                for j in range(i + 1, end + 1):
+                    body = lines[j].removeprefix(" " * width)
+                    lines[j] = indent + unescape_export_code(body)
+            i = end + 1
+            continue
+        lines[i] = restore_export_inline(line)
+        i += 1
+    return "\n".join(lines)
+
+
 def convert_markdown(text: str) -> str:
     # BOMとWindows/Macの改行を正規化する。コード中の空白は削らない。
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    tree = SyntaxTreeNode(MD.parse(text))
+    tree = SyntaxTreeNode(MD.parse(normalize_export(text)))
     try:
         blocks = ["\n".join(render_block(node)) for node in tree.children]
     except ConversionError as error:
