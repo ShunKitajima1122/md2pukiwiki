@@ -3,6 +3,22 @@ import unittest
 from md2pukiwiki import convert_inline, convert_markdown
 
 
+class LinkTests(unittest.TestCase):
+    def test_bold_link_label_in_list(self):
+        url = ("https://github.com/ShunKitajima1122/eea-vb/blob/"
+               "50e50ec3f5e894dc819c1bce159f969e27444c84/EPYC9175F-SWEEP-ja.md")
+        self.assertEqual(
+            convert_markdown(f" * [**第2回の新判定（50e50ec）**]({url})"),
+            f"- ''[[第2回の新判定（50e50ec）>{url}]]''",
+        )
+
+    def test_bold_link_inside_bold_and_plain_link(self):
+        self.assertEqual(
+            convert_inline("**前 [**A>B**](https://example.org/a) 後** [資料](https://example.org/b)"),
+            "''前 [[A&#62;B>https://example.org/a]] 後'' [[https://example.org/b]]",
+        )
+
+
 class EmphasisTests(unittest.TestCase):
     def test_bold_inside_italic(self):
         cases = [

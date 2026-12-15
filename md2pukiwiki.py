@@ -155,11 +155,25 @@ def render_inline(tokens, *, bold: bool = False) -> str:
         elif kind == "html_inline":
             output.append(BR if HTML_BR.fullmatch(token.content) else escape_text(token.content))
         elif kind == "link_open":
-            # 元プログラムと同じく、リンク表示はURLに統一する。
-            output.append("[[" + wiki_url(token.attrGet("href") or "") + "]]")
-            while index + 1 < len(tokens) and tokens[index + 1].type != "link_close":
+            url = wiki_url(token.attrGet("href") or "")
+            start = index + 1
+            while index < len(tokens) and tokens[index].type != "link_close":
                 index += 1
-            index += 1
+            label = tokens[start:index]
+            # MarkdownIt は strong の前後に空の text を挿入することがある。
+            label = [t for t in label if t.type != "text" or t.content]
+            if ([t.type for t in label] == ["strong_open", "text", "strong_close"]
+                    and url.startswith(("https://", "http://"))):
+                alias = escape_text(label[1].content)
+                link = f"[[{alias}>{url}]]"
+                if emphasis_depth["strong"]:
+                    output.append(link)
+                elif emphasis_depth["em"]:
+                    output.append(f"&color(inherit){{''{link}''}};")
+                else:
+                    output.append(f"''{link}''")
+            else:
+                output.append(f"[[{url}]]")
         elif kind == "image":
             output.append(image_ref(token.attrGet("src") or ""))
         else:
