@@ -77,6 +77,29 @@ class QuotedListTests(unittest.TestCase):
             convert_markdown(source)
 
 
+class ListImageTests(unittest.TestCase):
+    def test_legacy_image_paragraph_stays_inside_list_item(self):
+        caption = "図3　1.5 ↔ 2.3 GHz、背景1.5 GHz。ブロック中央値方式で採用した試行の分布。"
+        source = f"- {caption}\n    \n    !cpu-fig5-split.png\n- 次の項目"
+        self.assertEqual(
+            convert_markdown(source),
+            f"- {caption}\n#ref(./cpu-fig5-split.png,,50%)\n- 次の項目",
+        )
+
+    def test_image_after_nested_list_returns_to_parent_item(self):
+        source = "1. 親\n   - 子\n\n   !plot.png\n\n   補足"
+        self.assertEqual(
+            convert_markdown(source),
+            "+ 親\n-- 子\n+\n#ref(./plot.png,,50%)\n~補足",
+        )
+
+    def test_legacy_image_in_first_paragraph_stays_inline(self):
+        self.assertEqual(
+            convert_markdown("- [ ] !plot.png"),
+            "- ☐ &ref(./plot.png,,50%);",
+        )
+
+
 class UnderlineTests(unittest.TestCase):
     def test_removes_tags_and_preserves_inner_formatting(self):
         self.assertEqual(
