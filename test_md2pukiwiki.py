@@ -4,6 +4,20 @@ from md2pukiwiki import convert_inline, convert_markdown
 
 
 class LinkTests(unittest.TestCase):
+    def test_link_followed_by_sentence(self):
+        url = ("https://github.com/ShunKitajima1122/eea-vb/blob/"
+               "c287ac2cacbb0b32e4ad00cec9ea6d0091baa34a/EPYC9175F-LATENCY-ja.md")
+        name = "測定手順とプログラムの動作（c287ac2）"
+        rest = "。時系列第2回と同じ順番で6方向を1巡し、予備各10試行、本測定各100試行を実施した"
+        self.assertEqual(convert_markdown(f"  * [{name}]({url}){rest}"),
+                         f"- [[{name}>{url}]]{rest}")
+
+    def test_url_as_label_and_automatic_links(self):
+        url = "https://example.org/path"
+        for source in (url, f"<{url}>", f"[{url}]({url})", f"[]({url})"):
+            with self.subTest(source=source):
+                self.assertEqual(convert_inline(source), f"[[{url}]]")
+
     def test_bold_link_label_in_list(self):
         url = ("https://github.com/ShunKitajima1122/eea-vb/blob/"
                "50e50ec3f5e894dc819c1bce159f969e27444c84/EPYC9175F-SWEEP-ja.md")
@@ -15,7 +29,7 @@ class LinkTests(unittest.TestCase):
     def test_bold_link_inside_bold_and_plain_link(self):
         self.assertEqual(
             convert_inline("**前 [**A>B**](https://example.org/a) 後** [資料](https://example.org/b)"),
-            "''前 [[A&#62;B>https://example.org/a]] 後'' [[https://example.org/b]]",
+            "''前 [[A&#62;B>https://example.org/a]] 後'' [[資料>https://example.org/b]]",
         )
 
 
@@ -164,7 +178,7 @@ class ExportTests(unittest.TestCase):
 
 ### 末尾"""
         self.assertEqual(convert_markdown(source), "\n".join([
-            "- ☐ 親", "-- 子", ">", "~''期限''", "+ [[https://example.org/doc]]", "<",
+            "- ☐ 親", "-- 子", ">", "~''期限''", "+ [[資料>https://example.org/doc]]", "<",
             "- ☑ 完了", "-- 表", "|CENTER:|c", "| 項目 |h",
             "| &color(#000000,#F0F8FF){&#97;&#95;&#98;}; |",
             "--- 手順", " a_b = &x;", "     f();",

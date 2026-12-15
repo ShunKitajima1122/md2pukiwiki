@@ -162,11 +162,13 @@ def render_inline(tokens, *, bold: bool = False) -> str:
             label = tokens[start:index]
             # MarkdownIt は strong の前後に空の text を挿入することがある。
             label = [t for t in label if t.type != "text" or t.content]
-            if ([t.type for t in label] == ["strong_open", "text", "strong_close"]
-                    and url.startswith(("https://", "http://"))):
-                alias = escape_text(label[1].content)
-                link = f"[[{alias}>{url}]]"
-                if emphasis_depth["strong"]:
+            kinds = [t.type for t in label]
+            bold_label = kinds == ["strong_open", "text", "strong_close"]
+            if (url.startswith(("https://", "http://"))
+                    and not token.markup and (bold_label or kinds == ["text"])):
+                name = label[1 if bold_label else 0].content
+                link = f"[[{escape_text(name)}>{url}]]" if name != url else f"[[{url}]]"
+                if not bold_label or emphasis_depth["strong"]:
                     output.append(link)
                 elif emphasis_depth["em"]:
                     output.append(f"&color(inherit){{''{link}''}};")
